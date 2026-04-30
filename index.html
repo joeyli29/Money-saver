@@ -1,0 +1,316 @@
+<!--
+ionicinit.min.js 的功能與說明：
+push(name, title)：切換到目標頁，並回傳 Promise；約 100ms 後才 resolve，所以你可安全接 .then(...) 做「切頁後渲染」。
+presentAlert(header=null, message=null, buttons=null)：快速顯示 Ionic Alert；流程是建立元件 → 設定內容/按鈕 → 顯示 → 移除，避免殘留 DOM。
+presentActionSheet(header=null, subHeader=null, buttons=null)：給使用者一組操作選單（例如編輯/刪除/取消）；同樣會在關閉後清理元件。
+presentToast(message=null, duration=1800, position='bottom', color=null)：短暫提示訊息（成功、錯誤、已儲存等），支援時間、位置、顏色與按鈕。
+window.load 初始化段：動態載入 Ionic CDN 資源、建立 ion-app/ion-router/ion-nav、自動把所有 page-* 註冊成 route，最後呼叫 setUpIonic 完成啟動。
+
+ionicinit.min.js 的使用方式：
+1. 在 HTML 中使用 page-* 標籤定義頁面結構。
+2. 在 JavaScript 中使用 push('page-xxx') 切換頁面。
+3. 使用 presentAlert(...)、presentActionSheet(...)、presentToast(...) 顯示提示框。
+-->
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <meta name="viewport" content="viewport-fit=cover, width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="msapplication-tap-highlight" content="no" />
+    <meta name="HandheldFriendly" content="true" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="HK Expense Tracker" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <title>HK Expense Tracker PWA</title>
+    <link rel="manifest" href="manifest.json" />
+    <link rel="shortcut icon apple-touch-icon" href="appicon.png" />
+    <script src="ionicinit.min.js"></script>
+    <style>
+      :root {
+        --ion-color-primary: #0b5ed7;
+      }
+
+      .stat-card ion-card-title {
+        font-size: 1rem;
+      }
+
+      .stat-value {
+        font-size: 1.5rem;
+        font-weight: 700;
+        color: #0b5ed7;
+      }
+
+      .empty-state {
+        text-align: center;
+        color: #6b7280;
+        margin-top: 2.25rem;
+      }
+    </style>
+  </head>
+
+  <body>
+    <page-home>
+      <ion-header>
+        <ion-toolbar color="primary">
+          <ion-title>HK Expense Tracker</ion-title>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content class="ion-padding">
+        <h2>每日記賬，掌握支出</h2>
+        <p>使用港幣（HK$）記錄每一筆開支，資料會儲存在本機 LocalStorage。</p>
+
+        <ion-grid>
+          <ion-row>
+            <ion-col size="12">
+              <ion-card class="stat-card">
+                <ion-card-header>
+                  <ion-card-title>紀錄總數</ion-card-title>
+                </ion-card-header>
+                <ion-card-content>
+                  <div class="stat-value" id="home-total-count">0</div>
+                </ion-card-content>
+              </ion-card>
+            </ion-col>
+            <ion-col size="12">
+              <ion-card class="stat-card">
+                <ion-card-header>
+                  <ion-card-title>最新支出金額</ion-card-title>
+                </ion-card-header>
+                <ion-card-content>
+                  <div class="stat-value" id="home-latest-amount">HK$0.00</div>
+                </ion-card-content>
+              </ion-card>
+            </ion-col>
+          </ion-row>
+        </ion-grid>
+
+        <ion-button expand="block" shape="round" onclick="goExpensePage()">前往記賬頁</ion-button>
+        <ion-button expand="block" shape="round" fill="outline" onclick="goRecordsPage()">查看紀錄列表</ion-button>
+      </ion-content>
+    </page-home>
+
+    <page-expense>
+      <ion-header>
+        <ion-toolbar color="primary">
+          <ion-buttons slot="start">
+            <ion-back-button defaultHref="/"></ion-back-button>
+          </ion-buttons>
+          <ion-title>新增支出</ion-title>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content class="ion-padding">
+        <ion-list>
+          <ion-item>
+            <ion-label position="stacked">支出項目</ion-label>
+            <ion-input id="expense-item" placeholder="例如：午餐"></ion-input>
+          </ion-item>
+          <ion-item>
+            <ion-label position="stacked">金額（HK$）</ion-label>
+            <ion-input id="expense-amount" type="number" min="0" step="0.01" placeholder="例如：68"></ion-input>
+          </ion-item>
+          <ion-item>
+            <ion-label position="stacked">日期</ion-label>
+            <ion-input id="expense-date" type="date"></ion-input>
+          </ion-item>
+        </ion-list>
+
+        <ion-button expand="block" shape="round" onclick="saveExpense()">儲存紀錄</ion-button>
+        <ion-button expand="block" shape="round" fill="outline" onclick="showExpenseActionSheet()">更多操作</ion-button>
+
+        <ion-card>
+          <ion-card-header>
+            <ion-card-title>本次輸入金額</ion-card-title>
+          </ion-card-header>
+          <ion-card-content>
+            <div class="stat-value" id="expense-preview">HK$0.00</div>
+          </ion-card-content>
+        </ion-card>
+      </ion-content>
+    </page-expense>
+
+    <page-records>
+      <ion-header>
+        <ion-toolbar color="primary">
+          <ion-buttons slot="start">
+            <ion-back-button defaultHref="/"></ion-back-button>
+          </ion-buttons>
+          <ion-title>支出紀錄</ion-title>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content class="ion-padding">
+        <ion-button expand="block" shape="round" color="danger" fill="outline" onclick="confirmClearAllRecords()">清除全部紀錄</ion-button>
+        <div id="records-container"></div>
+      </ion-content>
+    </page-records>
+
+    <script>
+      const STORAGE_KEY = "hk-expense-records";
+
+      function getRecords() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          const parsed = raw ? JSON.parse(raw) : [];
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (error) {
+          return [];
+        }
+      }
+
+      function setRecords(records) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      }
+
+      function formatCurrency(amount) {
+        const n = Number(amount) || 0;
+        return "HK$" + n.toFixed(2);
+      }
+
+      function renderHomeStats() {
+        const records = getRecords();
+        const totalCountEl = document.getElementById("home-total-count");
+        const latestAmountEl = document.getElementById("home-latest-amount");
+        const latest = records.length ? records[records.length - 1] : null;
+
+        totalCountEl.textContent = String(records.length);
+        latestAmountEl.textContent = latest ? formatCurrency(latest.amount) : "HK$0.00";
+      }
+
+      function renderExpensePreview() {
+        const amountEl = document.getElementById("expense-amount");
+        const previewEl = document.getElementById("expense-preview");
+        previewEl.textContent = formatCurrency(amountEl.value);
+      }
+
+      function renderRecords() {
+        const records = getRecords();
+        const container = document.getElementById("records-container");
+
+        if (!records.length) {
+          container.innerHTML = "<div class='empty-state'><ion-icon name='receipt-outline' style='font-size:36px;'></ion-icon><p>暫時沒有支出紀錄。</p></div>";
+          return;
+        }
+
+        const cards = records
+          .slice()
+          .reverse()
+          .map(function (record) {
+            return (
+              "<ion-card>" +
+              "<ion-card-header><ion-card-subtitle>" + record.date + "</ion-card-subtitle><ion-card-title>" + record.item + "</ion-card-title></ion-card-header>" +
+              "<ion-card-content><strong>" + formatCurrency(record.amount) + "</strong></ion-card-content>" +
+              "</ion-card>"
+            );
+          })
+          .join("");
+
+        container.innerHTML = cards;
+      }
+
+      function goExpensePage() {
+        push("page-expense", "新增支出").then(function () {
+          const amountEl = document.getElementById("expense-amount");
+          const dateEl = document.getElementById("expense-date");
+          if (!dateEl.value) {
+            dateEl.value = new Date().toISOString().slice(0, 10);
+          }
+          amountEl.oninput = renderExpensePreview;
+          renderExpensePreview();
+        });
+      }
+
+      function goRecordsPage() {
+        push("page-records", "支出紀錄").then(function () {
+          renderRecords();
+        });
+      }
+
+      function saveExpense() {
+        const itemEl = document.getElementById("expense-item");
+        const amountEl = document.getElementById("expense-amount");
+        const dateEl = document.getElementById("expense-date");
+        const item = itemEl.value.trim();
+        const amount = Number(amountEl.value);
+        const date = dateEl.value;
+
+        if (!item) {
+          presentToast("請輸入支出項目", 1800, "bottom", "warning");
+          return;
+        }
+        if (!Number.isFinite(amount) || amount <= 0) {
+          presentToast("請輸入有效金額", 1800, "bottom", "warning");
+          return;
+        }
+        if (!date) {
+          presentToast("請選擇日期", 1800, "bottom", "warning");
+          return;
+        }
+
+        const records = getRecords();
+        records.push({
+          item: item,
+          amount: amount,
+          date: date
+        });
+        setRecords(records);
+        renderHomeStats();
+
+        amountEl.value = "";
+        itemEl.value = "";
+        renderExpensePreview();
+        presentToast("已成功儲存支出紀錄", 1800, "bottom", "success");
+      }
+
+      function showExpenseActionSheet() {
+        presentActionSheet("快速操作", null, [
+          {
+            text: "查看紀錄列表",
+            icon: "list-outline",
+            handler: function () {
+              goRecordsPage();
+            }
+          },
+          {
+            text: "回到主頁",
+            icon: "home-outline",
+            handler: function () {
+              push("page-home", "HK Expense Tracker").then(function () {
+                renderHomeStats();
+              });
+            }
+          },
+          {
+            text: "取消",
+            role: "cancel",
+            icon: "close-outline"
+          }
+        ]);
+      }
+
+      function confirmClearAllRecords() {
+        presentAlert("確認清除", "確定要刪除所有支出紀錄嗎？", [
+          {
+            text: "取消",
+            role: "cancel"
+          },
+          {
+            text: "清除",
+            role: "destructive",
+            handler: function () {
+              setRecords([]);
+              renderRecords();
+              presentToast("已清除全部紀錄", 1800, "bottom", "success");
+            }
+          }
+        ]);
+      }
+
+      window.addEventListener("load", function () {
+        push("page-home", "HK Expense Tracker").then(function () {
+          renderHomeStats();
+        });
+      });
+    </script>
+  </body>
+</html>

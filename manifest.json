@@ -1,0 +1,17 @@
+{
+  "name": "HK Expense Tracker PWA",
+  "short_name": "HK Expense",
+  "theme_color": "#0B5ED7",
+  "background_color": "#ffffff",
+  "display": "standalone",
+  "orientation": "portrait",
+  "scope": "./",
+  "start_url": "./",
+  "icons": [
+    {
+      "src": "appicon.png",
+      "type": "image/png",
+      "sizes": "500x500"
+    }
+  ]
+}
